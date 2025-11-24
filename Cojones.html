@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Juego de Pelea por Turnos</title>
+    <style>
+        :root{
+            --bg:#0f1724; --panel:#0b1220; --accent:#ff6b6b; --accent2:#60a5fa; --text:#e6eef8;
+        }
+        *{box-sizing:border-box}
+        body{
+            margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;
+            background:linear-gradient(180deg,#071025 0%, var(--bg) 100%); color:var(--text);
+            min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px;
+        }
+        .game{
+            width:880px; max-width:100%; background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+            border:1px solid rgba(255,255,255,0.03); padding:18px; border-radius:12px; display:grid;
+            grid-template-columns: 1fr 360px; gap:16px;
+        }
+        .arena{ padding:12px; display:flex; flex-direction:column; gap:12px;}
+        .chars{ display:flex; gap:12px; align-items:flex-end; justify-content:space-between;}
+        .card{ background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.02)); padding:12px; border-radius:10px; width:48%; border:1px solid rgba(255,255,255,0.02); text-align:center;}
+        .name{ font-weight:700; margin-bottom:6px;}
+        .hpbar{ height:12px; background:rgba(255,255,255,0.06); border-radius:8px; overflow:hidden; margin-bottom:8px;}
+        .hp{ height:100%; background:linear-gradient(90deg,var(--accent2),var(--accent)); width:100%; transition:width 300ms ease;}
+        .stats{ display:flex; gap:8px; justify-content:center; font-size:13px; color:#cbd5e1;}
+        .log{ background:rgba(0,0,0,0.25); padding:10px; border-radius:8px; height:220px; overflow:auto; font-size:14px; color:#dbeafe;}
+        .controls{ display:flex; flex-direction:column; gap:10px; }
+        .actions{ display:flex; gap:8px; flex-wrap:wrap; }
+        button{ background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01)); border:1px solid rgba(255,255,255,0.03); color:var(--text); padding:10px 12px; border-radius:8px; cursor:pointer; font-weight:600;}
+        button:disabled{ opacity:0.4; cursor:not-allowed;}
+        .small{ font-size:13px; padding:6px 8px;}
+        .rightpanel{ padding:12px; display:flex; flex-direction:column; gap:12px;}
+        .center{ display:flex; align-items:center; justify-content:center; gap:10px;}
+        .big{ font-size:18px; font-weight:700;}
+        .effect{ animation:pop 350ms ease; }
+        @keyframes pop{ 0%{transform:scale(1)} 50%{transform:scale(1.08)} 100%{transform:scale(1)} }
+        .danger{ color:#ffb4b4 }
+        footer{ font-size:12px; color:#94a3b8; text-align:center; margin-top:6px; }
+    </style>
+</head>
+<body>
+    <div class="game" id="game">
+        <div class="arena">
+            <div class="chars">
+                <div class="card" id="playerCard">
+                    <div class="name">Jugador</div>
+                    <div class="hpbar"><div id="playerHP" class="hp"></div></div>
+                    <div class="stats"><div id="pHpTxt">HP: 100/100</div><div id="pDefTxt">Def: 0</div></div>
+                </div>
+                <div class="card" id="enemyCard">
+                    <div class="name">Enemigo</div>
+                    <div class="hpbar"><div id="enemyHP" class="hp"></div></div>
+                    <div class="stats"><div id="eHpTxt">HP: 100/100</div><div id="eDefTxt">Def: 0</div></div>
+                </div>
+            </div>
+
+            <div class="center">
+                <div class="big">Turno: <span id="turnLabel">Jugador</span></div>
+            </div>
+
+            <div class="log" id="log"></div>
+        </div>
+
+        <div class="rightpanel">
+            <div class="controls">
+                <div class="actions">
+                    <button id="attackBtn">Atacar</button>
+                    <button id="defendBtn">Defender</button>
+                    <button id="healBtn">Curar (3)</button>
+                    <button id="specialBtn">Especial (CD 0)</button>
+                </div>
+                <div class="center">
+                    <button id="restartBtn" class="small">Reiniciar</button>
+                </div>
+            </div>
+
+            <div>
+                <div class="name" style="font-size:14px">Información</div>
+                <div style="font-size:13px; color:#cbd5e1">
+                    - Atacar: daño medio.<br>
+                    - Defender: reduce el próximo daño a la mitad (1 turno).<br>
+                    - Curar: restaura HP (3 usos).<br>
+                    - Especial: gran daño con enfriamiento.
+                </div>
+            </div>
+
+            <footer>Juego simple por turnos - Demo</footer>
+        </div>
+    </div>
+
+<script>
+    // Estado del juego
+    const state = {
+        player: {hp:100,max:100,defend:false,healUses:3,specialCD:0},
+        enemy: {hp:100,max:100,defend:false},
+        turn: 'player', // 'player' o 'enemy'
+        busy:false,
+    };
+
+    // DOM
+    const playerHPBar = document.getElementById('playerHP');
+    const enemyHPBar = document.getElementById('enemyHP');
+    const pHpTxt = document.getElementById('pHpTxt');
+    const eHpTxt = document.getElementById('eHpTxt');
+    const pDefTxt = document.getElementById('pDefTxt');
+    const eDefTxt = document.getElementById('eDefTxt');
+    const logEl = document.getElementById('log');
+    const turnLabel = document.getElementById('turnLabel');
+    const attackBtn = document.getElementById('attackBtn');
+    const defendBtn = document.getElementById('defendBtn');
+    const healBtn = document.getElementById('healBtn');
+    const specialBtn = document.getElementById('specialBtn');
+    const restartBtn = document.getElementById('restartBtn');
+
+    function rand(min,max){ return Math.floor(Math.random()*(max-min+1))+min; }
+
+    function updateUI(){
+        playerHPBar.style.width = Math.max(0,(state.player.hp/state.player.max)*100) + '%';
+        enemyHPBar.style.width = Math.max(0,(state.enemy.hp/state.enemy.max)*100) + '%';
+        pHpTxt.textContent = `HP: ${state.player.hp}/${state.player.max}`;
+        eHpTxt.textContent = `HP: ${state.enemy.hp}/${state.enemy.max}`;
+        pDefTxt.textContent = `Def: ${state.player.defend? 'Activo' : '0'}`;
+        eDefTxt.textContent = `Def: ${state.enemy.defend? 'Activo' : '0'}`;
+        turnLabel.textContent = state.turn === 'player' ? 'Jugador' : 'Enemigo';
+        healBtn.textContent = `Curar (${state.player.healUses})`;
+        specialBtn.textContent = `Especial (CD ${state.player.specialCD})`;
+        // botones
+        const enabled = (state.turn === 'player' && !state.busy && state.player.hp>0 && state.enemy.hp>0);
+        attackBtn.disabled = !enabled;
+        defendBtn.disabled = !enabled;
+        healBtn.disabled = !enabled || state.player.healUses<=0;
+        specialBtn.disabled = !enabled || state.player.specialCD>0;
+    }
+
+    function log(text, cls=''){
+        const p = document.createElement('div');
+        p.innerHTML = text;
+        if(cls) p.classList.add(cls);
+        logEl.prepend(p);
+    }
+
+    // Acciones del jugador
+    function playerAttack(){
+        if(state.busy) return;
+        state.busy = true;
+        const dmg = rand(10,17);
+        applyDamage('enemy', dmg);
+        log(`Jugador ataca y causa <b>${dmg}</b> de daño.`);
+        endPlayerTurn();
+    }
+
+    function playerDefend(){
+        if(state.busy) return;
+        state.busy = true;
+        state.player.defend = true;
+        log('Jugador se prepara y aumenta su defensa (próximo daño reducido).');
+        endPlayerTurn();
+    }
+
+    function playerHeal(){
+        if(state.busy || state.player.healUses<=0) return;
+        state.busy = true;
+        const heal = rand(14,22);
+        state.player.healUses--;
+        state.player.hp = Math.min(state.player.max, state.player.hp + heal);
+        log(`Jugador usa curación y recupera <b>${heal}</b> HP.`);
+        endPlayerTurn();
+    }
+
+    function playerSpecial(){
+        if(state.busy || state.player.specialCD>0) return;
+        state.busy = true;
+        const dmg = rand(24,34);
+        state.player.specialCD = 3; // cooldown en turnos de jugador
+        applyDamage('enemy', dmg);
+        log(`Jugador usa Especial y causa <b>${dmg}</b> de daño!`);
+        endPlayerTurn();
+    }
+
+    function applyDamage(target, dmg){
+        const t = state[target];
+        // aplicar defensa
+        let final = dmg;
+        if(t.defend){
+            final = Math.ceil(final/2);
+            t.defend = false;
+        }
+        t.hp = Math.max(0, t.hp - final);
+        // animación rápida
+        const el = target === 'player' ? playerHPBar.parentElement : enemyHPBar.parentElement;
+        el.classList.add('effect');
+        setTimeout(()=> el.classList.remove('effect'), 300);
+    }
+
+    function endPlayerTurn(){
+        updateUI();
+        checkGameOver();
+        // reducir cooldown y pasar turno
+        if(state.player.specialCD>0) state.player.specialCD--;
+        setTimeout(()=>{
+            state.turn = 'enemy';
+            state.busy = false;
+            updateUI();
+            if(!checkGameOver()) enemyAct();
+        }, 600);
+    }
+
+    // IA enemiga
+    function enemyAct(){
+        if(state.enemy.hp<=0 || state.player.hp<=0) return;
+        state.busy = true;
+        log('--- Turno enemigo ---');
+        setTimeout(()=>{
+            // simple IA: si low HP y prob -> curar (si tuviera), si jugador defendiendo -> atacar con chance, a veces especial
+            const choices = [];
+            // prefer atacar, ocasionalmente especial
+            choices.push('attack','attack','attack','defend');
+            if(state.enemy.hp < 40) choices.push('attack'); // agresivo si bajo
+            const pick = choices[rand(0,choices.length-1)];
+            if(pick === 'attack'){
+                const dmg = rand(8,14);
+                applyDamage('player', dmg);
+                log(`Enemigo ataca y causa <b>${dmg}</b> de daño.`, 'danger');
+            } else if(pick === 'defend'){
+                state.enemy.defend = true;
+                log('Enemigo se defiende (próximo daño reducido).');
+            }
+            // terminar turno enemigo
+            setTimeout(()=>{
+                state.turn = 'player';
+                state.busy = false;
+                // cooldown enemigo no implementado
+                updateUI();
+                checkGameOver();
+            }, 700);
+        }, 700);
+    }
+
+    function checkGameOver(){
+        if(state.player.hp <= 0){
+            log('<b>Has sido derrotado.</b>');
+            state.busy = true;
+            updateUI();
+            return true;
+        }
+        if(state.enemy.hp <= 0){
+            log('<b>Enemigo derrotado. Victoria!</b>');
+            state.busy = true;
+            updateUI();
+            return true;
+        }
+        return false;
+    }
+
+    function restart(){
+        state.player = {hp:100,max:100,defend:false,healUses:3,specialCD:0};
+        state.enemy = {hp:100,max:100,defend:false};
+        state.turn = 'player';
+        state.busy = false;
+        logEl.innerHTML = '';
+        log('Comienza la batalla!');
+        updateUI();
+    }
+
+    // Eventos
+    attackBtn.addEventListener('click', playerAttack);
+    defendBtn.addEventListener('click', playerDefend);
+    healBtn.addEventListener('click', playerHeal);
+    specialBtn.addEventListener('click', playerSpecial);
+    restartBtn.addEventListener('click', restart);
+
+    // iniciar
+    restart();
+</script>
+</body>
+</html>
